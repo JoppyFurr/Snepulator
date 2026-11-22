@@ -456,7 +456,7 @@ static void ym2612_envelope_cycle (YM2612_Context *context, YM2612_Operator_Stat
     {
         case YM2612_STATE_ATTACK:
             rate = operator->attack_rate ? operator->attack_rate + ksr : 0;
-            operator->eg_level -= ((ym2612_decay (context, rate) * (operator->eg_level + 1)) >> 4);
+            operator->eg_level += (ym2612_decay (context, rate) * ((int32_t) ~operator->eg_level)) >> 4;
             if (operator->eg_level == 0)
             {
                 operator->eg_state = YM2612_STATE_DECAY;
