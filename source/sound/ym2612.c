@@ -431,6 +431,9 @@ static uint16_t ym2612_decay (YM2612_Context *context, uint16_t rate)
 {
     uint32_t global_counter = context->state.eg_global_counter;
 
+    /* Rate is a 6-bit value, clamp to 63 to enforce this */
+    rate = MIN (rate, 63);
+
     uint32_t shift = (rate >= 44) ? 0 : 11 - (rate / 4);
 
     /* Only perform a decay step if all bits shifted from the global counter are zeros */
