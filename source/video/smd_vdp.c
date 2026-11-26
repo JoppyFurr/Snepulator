@@ -14,6 +14,7 @@
  *  - Sprite masking (X=0, X=1)
  *  - Sprite collisions
  *  - Improve timing timing for when v-count changes
+ *  - For the Hacks menu, an option for tall square-pixel output in interlace mode.
  */
 
 #include <stdio.h>
@@ -99,7 +100,7 @@ uint16_t smd_vdp_status_read (SMD_VDP_Context *context, uint64_t cycle_count)
     /* TODO: Bit  [ 7 ] - Vertical Interrupt Occurred */
     /* TODO: Bit  [ 6 ] - Sprite Overflow */
     /* TODO: Bit  [ 5 ] - Sprite Collision */
-    /* TODO: Bit  [ 4 ] - Odd vs Even frame (interlace mode) */
+    status_register |= (context->state.odd_field) ? BIT_4 : 0;
     status_register |= (context->state.line >= context->lines_active) ? BIT_3 : 0;
     status_register |= h_blank ? BIT_2 : 0;
     /* TODO: Bit  [ 1 ] - DMA in progress */
@@ -427,6 +428,13 @@ static void smd_vdp_draw_pattern_line (SMD_VDP_Context *context, uint16_t line, 
     /* Get the line within the pattern. Endian is chosen such that the
      * pixel within the line can be selected with a single bit-shift. */
     uint32_t pattern_line_index = (flip_v) ? position.y - line + 7 : line - position.y;
+
+    /* Double resolution interlaced mode */
+    if ((context->state.mode_4_interlace & 0x03) == 3)
+    {
+        pattern_line_index = (flip_v) ? position.y - line + 15 : line - position.y;
+    }
+
     uint32_t pattern_line = util_ntoh32 (pattern->line [pattern_line_index]);
 
     int32_t destination_start = position.x;
@@ -469,6 +477,18 @@ static void smd_vdp_draw_sprites (SMD_VDP_Context *context, uint16_t line, uint8
     uint32_t line_sprite_count = 0;
     uint32_t sprite_index = 0;
 
+    size_t pattern_size = sizeof (SMD_VDP_Pattern);
+    size_t pattern_height = 8;
+    int_point_t sprite_zero_position = { .x = 128, .y = 128 };
+
+    /* Double resolution interlaced mode */
+    if ((context->state.mode_4_interlace & 0x03) == 3)
+    {
+        pattern_size = sizeof (SMD_VDP_Pattern) * 2;
+        pattern_height = 16;
+        sprite_zero_position.y = 256;
+    }
+
     /* Traverse the sprite list, filling the line sprite buffer */
     /* TODO: Only do this once - It doesn't need to happen for both low & high priority passes */
     uint32_t pixel_count = 0;
@@ -478,10 +498,12 @@ static void smd_vdp_draw_sprites (SMD_VDP_Context *context, uint16_t line, uint8
         sprite.data [0] = util_ntoh16 (sprite_table [sprite_index * 4]);
         sprite.data [1] = util_ntoh16 (sprite_table [sprite_index * 4 + 1]);
         sprite.data [3] = util_ntoh16 (sprite_table [sprite_index * 4 + 3]);
-        int_point_t position = { .y = sprite.y - 128};
+
+        int_point_t position = { .y = sprite.y - sprite_zero_position.y };
 
         /* Check if the sprite is on the current line */
-        if (line >= position.y && line < position.y + 8 + sprite.height * 8)
+        /* TODO: Work out why pattern_height only works if signed */
+        if (line >= position.y && line < position.y + (int) pattern_height + sprite.height * (int) pattern_height)
         {
             /* If the sprite has X=0, it masks the remaining sprites */
             if (sprite.x == 0)
@@ -512,10 +534,11 @@ static void smd_vdp_draw_sprites (SMD_VDP_Context *context, uint16_t line, uint8
         sprite.data [2] = util_ntoh16 (sprite_table [line_sprite_buffer [line_sprite_count] * 4 + 2]);
         sprite.data [3] = util_ntoh16 (sprite_table [line_sprite_buffer [line_sprite_count] * 4 + 3]);
 
-        int_point_t position = { .x = sprite.x - 128, .y=sprite.y - 128};
+        int_point_t position = { .x = sprite.x - sprite_zero_position.x,
+                                 .y = sprite.y - sprite_zero_position.y };
 
-        uint32_t tile_y = (line - position.y) / 8;
-        int_point_t tile_position = { .y = position.y + tile_y * 8 };
+        uint32_t tile_y = (line - position.y) / pattern_height;
+        int_point_t tile_position = { .y = position.y + tile_y * pattern_height };
 
         /* Update tile_y to account for v-flip, for use by the pattern-index calculation below */
         tile_y = (sprite.v_flip) ? sprite.height - tile_y : tile_y;
@@ -525,7 +548,7 @@ static void smd_vdp_draw_sprites (SMD_VDP_Context *context, uint16_t line, uint8
             /* For the pattern index account for h-flip. */
             uint32_t pattern_index = sprite.pattern + tile_y + (sprite.h_flip ? sprite.width - tile_x : tile_x) * (sprite.height + 1);
 
-            SMD_VDP_Pattern *pattern = (SMD_VDP_Pattern *) &context->state.vram [pattern_index * sizeof (SMD_VDP_Pattern)];
+            SMD_VDP_Pattern *pattern = (SMD_VDP_Pattern *) &context->state.vram [pattern_index * pattern_size];
             tile_position.x = position.x + tile_x * 8;
 
             smd_vdp_draw_pattern_line (context, line, pattern, sprite.palette, tile_position, sprite.h_flip, sprite.v_flip,
@@ -544,6 +567,16 @@ static void smd_vdp_draw_background (SMD_VDP_Context *context, uint16_t line, ui
 {
     uint16_t num_rows;
     uint16_t num_cols;
+
+    size_t pattern_size = sizeof (SMD_VDP_Pattern);
+    uint32_t tile_height = 8;
+
+    /* Double resolution interlaced mode */
+    if ((context->state.mode_4_interlace & 0x03) == 3)
+    {
+        pattern_size = sizeof (SMD_VDP_Pattern) * 2;
+        tile_height = 16;
+    }
 
     /* Plane size - Width */
     switch (context->state.plane_size & 0x03)
@@ -594,14 +627,14 @@ static void smd_vdp_draw_background (SMD_VDP_Context *context, uint16_t line, ui
     /* Render in 16-pixel-wide slices to support vertical scrolling */
     for (size_t slice = 0; slice < context->screen_width_tiles / 2; slice++)
     {
-        uint16_t v_scroll_fine = v_scroll [slice] & 0x07;
+        uint16_t v_scroll_fine = v_scroll [slice] & (tile_height - 1);
 
         /* Name-table row for this slice */
-        uint16_t tile_y = ((line + v_scroll [slice]) >> 3) % num_rows;
+        uint16_t tile_y = ((line + v_scroll [slice]) / tile_height) % num_rows;
         uint16_t *name_table_row = &name_table [tile_y * num_cols];
 
         int_point_t position; /* Position of the pattern on the display */
-        position.y = 8 * ((line + v_scroll_fine) >> 3) - v_scroll_fine;
+        position.y = tile_height * ((line + v_scroll_fine) / tile_height) - v_scroll_fine;
 
         /* TODO: For now this may result in more writing than necessary, as the last
          *       tile drawn by this loop could spill past the 16-pixel slice, which
@@ -616,7 +649,7 @@ static void smd_vdp_draw_background (SMD_VDP_Context *context, uint16_t line, ui
         SMD_VDP_Name_Table_Entry tile;
         SMD_VDP_Pattern *pattern;
 
-        /* Note for name_table_row calulation: Starting at -1, subtracting a maximum coarse-scroll
+        /* Note for name_table_row calculation: Starting at -1, subtracting a maximum coarse-scroll
          * of 127 gives a minimum value of -128. Add +128 to keep the result positive. */
 
         /* Depending on the horizontal scroll, this slice may be made up of either two or three tiles */
@@ -624,7 +657,7 @@ static void smd_vdp_draw_background (SMD_VDP_Context *context, uint16_t line, ui
         {
             /* Left tile (partial) */
             tile.data = util_ntoh16 (name_table_row [(screen_tile_x - h_scroll_coarse + 128) % num_cols]);
-            pattern = (SMD_VDP_Pattern *) &context->state.vram [(tile.pattern) * sizeof (SMD_VDP_Pattern)];
+            pattern = (SMD_VDP_Pattern *) &context->state.vram [(tile.pattern) * pattern_size];
             smd_vdp_draw_pattern_line (context, line, pattern, tile.palette, position, tile.h_flip, tile.v_flip,
                                        output, status, tile.priority);
         }
@@ -633,7 +666,7 @@ static void smd_vdp_draw_background (SMD_VDP_Context *context, uint16_t line, ui
         screen_tile_x += 1;
         position.x += 8;
         tile.data = util_ntoh16 (name_table_row [(screen_tile_x - h_scroll_coarse + 128) % num_cols]);
-        pattern = (SMD_VDP_Pattern *) &context->state.vram [(tile.pattern) * sizeof (SMD_VDP_Pattern)];
+        pattern = (SMD_VDP_Pattern *) &context->state.vram [(tile.pattern) * pattern_size];
         smd_vdp_draw_pattern_line (context, line, pattern, tile.palette, position, tile.h_flip, tile.v_flip,
                                    output, status, tile.priority);
 
@@ -641,7 +674,7 @@ static void smd_vdp_draw_background (SMD_VDP_Context *context, uint16_t line, ui
         screen_tile_x += 1;
         position.x += 8;
         tile.data = util_ntoh16 (name_table_row [(screen_tile_x - h_scroll_coarse + 128) % num_cols]);
-        pattern = (SMD_VDP_Pattern *) &context->state.vram [(tile.pattern) * sizeof (SMD_VDP_Pattern)];
+        pattern = (SMD_VDP_Pattern *) &context->state.vram [(tile.pattern) * pattern_size];
         smd_vdp_draw_pattern_line (context, line, pattern, tile.palette, position, tile.h_flip, tile.v_flip,
                                    output, status, tile.priority);
     }
@@ -674,6 +707,14 @@ void smd_vdp_render_line (SMD_VDP_Context *context, uint16_t line)
         /* TODO: Any work that occurs even when blanking is enabled.
          *       Eg, like sprite-overflow on the SMS */
         return;
+    }
+
+    uint32_t field_line = line;
+
+    /* Double resolution interlace mode */
+    if ((context->state.mode_4_interlace & 0x03) == 3)
+    {
+        field_line = line / 2;
     }
 
     uint16_t v_scroll_a [20];
@@ -713,13 +754,13 @@ void smd_vdp_render_line (SMD_VDP_Context *context, uint16_t line)
             break;
 
         case 2: /* Scrolling per strip of 8 lines */
-            h_scroll_a = util_ntoh16 (h_scroll_table [(line & 0xf8) * 2 + 0]) & 0x03ff;
-            h_scroll_b = util_ntoh16 (h_scroll_table [(line & 0xf8) * 2 + 1]) & 0x03ff;
+            h_scroll_a = util_ntoh16 (h_scroll_table [(field_line & 0xf8) * 2 + 0]) & 0x03ff;
+            h_scroll_b = util_ntoh16 (h_scroll_table [(field_line & 0xf8) * 2 + 1]) & 0x03ff;
             break;
 
         case 3: /* Scrolling per line */
-            h_scroll_a = util_ntoh16 (h_scroll_table [line * 2 + 0]) & 0x03ff;
-            h_scroll_b = util_ntoh16 (h_scroll_table [line * 2 + 1]) & 0x03ff;
+            h_scroll_a = util_ntoh16 (h_scroll_table [field_line * 2 + 0]) & 0x03ff;
+            h_scroll_b = util_ntoh16 (h_scroll_table [field_line * 2 + 1]) & 0x03ff;
             break;
     }
 
@@ -892,9 +933,23 @@ void smd_vdp_update_mode (SMD_VDP_Context *context)
     }
 
     context->frame_buffer.width = context->screen_width;
-    /* TODO: For now, assuming 224 active lines. */
-    context->frame_buffer.height = 224;
+
+    /* TODO: 240 line "V30" mode */
     context->lines_active = 224;
+
+    /* Rather than actually generating an interlaced signal, double the frame buffer height
+     * during double-resolution interlace mode. Each emulated active line can output both
+     * the even and odd lines to the frame buffer. */
+    if ((context->state.mode_4_interlace & 0x03) == 3)
+    {
+        /* TODO: Multiply the pixel-aspect-ratio by 2 to keep the same screen-aspect-ratio */
+        /* TODO: Consider, should the target be a screen aspect ratio instead of a pixel aspect ratio? */
+        context->frame_buffer.height = context->lines_active * 2;
+    }
+    else
+    {
+        context->frame_buffer.height = context->lines_active;
+    }
 
 }
 
@@ -911,12 +966,32 @@ void smd_vdp_run_one_scanline (SMD_VDP_Context *context)
     if (context->state.line == 0)
     {
         smd_vdp_update_mode (context);
+
+        if (context->state.mode_4_interlace & 0x01)
+        {
+            context->state.odd_field ^= 1;
+        }
+        else
+        {
+            context->state.odd_field = false;
+        }
     }
 
     /* If this is an active line, render it */
     if (context->state.line < context->lines_active)
     {
-        smd_vdp_render_line (context, context->state.line);
+        bool interlace_mode = ((context->state.mode_4_interlace & 0x03) == 3);
+
+        if (interlace_mode)
+        {
+            /* Render both the even and odd lines */
+            smd_vdp_render_line (context, context->state.line * 2);
+            smd_vdp_render_line (context, context->state.line * 2 + 1);
+        }
+        else
+        {
+            smd_vdp_render_line (context, context->state.line);
+        }
     }
 
     /* If this the final active line, copy the frame for output to the user */

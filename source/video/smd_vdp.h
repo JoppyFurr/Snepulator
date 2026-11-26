@@ -8,6 +8,7 @@
 #define ADDRESS_CODE_DMA 0x20
 
 typedef struct SMD_VDP_Pattern_t {
+    /* TODO: 8 lines is not accurate for interlaced mode */
     uint32_t line [8];
 } SMD_VDP_Pattern;
 
@@ -56,6 +57,7 @@ typedef struct SMD_VDP_State_s {
     uint8_t line_interrupt_counter;
     uint8_t interrupt;              /* Contains the highest priority pending interrupt */
     bool z80_interrupt;             /* Interrupt for the z80 */
+    bool odd_field;                 /* Indicates the current field is an odd field (interlacing) */
 
     /* TODO: A method of listing configured features that are not yet implemented */
     /* TODO: Consider naming - "mode_4" the register vs mode 4 the SMS video mode may be confusing. */
