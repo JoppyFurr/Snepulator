@@ -506,6 +506,7 @@ void snepulator_frame_done (Video_Frame *frame)
     memcpy (state.video_ring [state.video_write_index % VIDEO_RING_SIZE].backdrop,    frame->backdrop,    sizeof (state.video_ring [0].backdrop));
     state.video_ring [state.video_write_index % VIDEO_RING_SIZE].width = frame->width;
     state.video_ring [state.video_write_index % VIDEO_RING_SIZE].height = frame->height;
+    state.video_ring [state.video_write_index % VIDEO_RING_SIZE].par_adjust = frame->par_adjust;
     pthread_mutex_unlock (&state.video_mutex);
 
     if (state.step_single_frame && state.run == RUN_STATE_RUNNING)

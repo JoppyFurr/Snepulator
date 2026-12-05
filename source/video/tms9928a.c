@@ -766,6 +766,7 @@ TMS9928A_Context *tms9928a_init (void *parent, void (* frame_done) (void *))
 
     context->parent = parent;
     context->frame_done = frame_done;
+    context->frame_buffer.par_adjust = 1.0;
 
     context->palette = tms9928a_palette;
 

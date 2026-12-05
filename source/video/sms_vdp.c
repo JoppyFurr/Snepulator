@@ -1004,6 +1004,7 @@ TMS9928A_Context *sms_vdp_init (void *parent, void (* frame_done) (void *), Cons
     context->palette = sms_vdp_legacy_palette;
     context->parent = parent;
     context->frame_done = frame_done;
+    context->frame_buffer.par_adjust = 1.0;
 
     sms_vdp_update_mode (context);
 

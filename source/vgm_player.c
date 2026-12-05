@@ -106,6 +106,7 @@ static void vgm_player_draw_frame (VGM_Player_Context *context)
 
     context->frame_buffer.width = 256;
     context->frame_buffer.height = 192;
+    context->frame_buffer.par_adjust = 1.0;
 
     if (context->sn76489_clock)
     {

@@ -488,6 +488,7 @@ static void midi_player_draw_frame (MIDI_Player_Context *context)
 {
     context->frame_buffer.width = 256;
     context->frame_buffer.height = 224;
+    context->frame_buffer.par_adjust = 1.0;
 
     /* Horizontal layout of the bars */
     /* MIDI playback uses ym2413 rhythm mode, so 11 bars per chip. */

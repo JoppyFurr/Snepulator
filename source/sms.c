@@ -1213,6 +1213,7 @@ static void sms_process_3d_field (SMS_Context *context)
 
     context->frame_buffer_3d.width = vdp_context->frame_buffer.width;
     context->frame_buffer_3d.height = vdp_context->frame_buffer.height;
+    context->frame_buffer_3d.par_adjust = vdp_context->frame_buffer.par_adjust;
 
     for (uint32_t i = 0; i < (context->frame_buffer_3d.width * context->frame_buffer_3d.height); i++)
     {

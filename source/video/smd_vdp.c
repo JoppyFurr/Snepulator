@@ -4,13 +4,10 @@
  *
  * TODO:
  *  - Horizontal Scrolling (strips-of-8 and invalid)
- *  - Priority
- *  - Window
  *  - Line interrupts
  *  - Hacks (eg, removing sprite limit, disable blanking)
  *  - Hilight & Shadow
  *  - H32 mode, consider adjustment of aspect ratio to keep the image size the same?
- *  - Interlace mode
  *  - Sprite masking (X=0, X=1)
  *  - Sprite collisions
  *  - Improve timing timing for when v-count changes
@@ -915,6 +912,8 @@ void smd_vdp_update_mode (SMD_VDP_Context *context)
 {
     context->lines_total = (context->format == VIDEO_FORMAT_PAL) ? 313 : 262;
 
+    float par_adjust = 1.0;
+
     if ((context->state.mode_4 & 0x81) == 0x00)
     {
         /* H32 Mode */
@@ -922,6 +921,7 @@ void smd_vdp_update_mode (SMD_VDP_Context *context)
         context->screen_width_tiles = 32;
         context->sprites_per_line = 16;
         context->sprites_max = 64;
+        par_adjust *= 320.0 / 256.0;
     }
     else
     {
@@ -942,15 +942,15 @@ void smd_vdp_update_mode (SMD_VDP_Context *context)
      * the even and odd lines to the frame buffer. */
     if ((context->state.mode_4_interlace & 0x03) == 3)
     {
-        /* TODO: Multiply the pixel-aspect-ratio by 2 to keep the same screen-aspect-ratio */
-        /* TODO: Consider, should the target be a screen aspect ratio instead of a pixel aspect ratio? */
         context->frame_buffer.height = context->lines_active * 2;
+        par_adjust *= 2.0;
     }
     else
     {
         context->frame_buffer.height = context->lines_active;
     }
 
+    context->frame_buffer.par_adjust = par_adjust;
 }
 
 

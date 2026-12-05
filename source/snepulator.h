@@ -84,6 +84,10 @@ typedef struct Video_Frame_s {
     uint_pixel_t backdrop [VIDEO_MAX_LINES];
     uint32_t   width;
     uint32_t   height;
+
+    /* Adjustment to pixel shape, to keep the on-screen image a consistent shape.
+     * Such as when the Mega Drive outputs in double-resolution interlace mode. */
+    float      par_adjust;
 } Video_Frame;
 
 

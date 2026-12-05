@@ -27,6 +27,7 @@ static void logo_draw_frame (Logo_Context *context)
         memset (context->frame_buffer.backdrop, 0, sizeof (context->frame_buffer.backdrop));
         context->frame_buffer.width = 256;
         context->frame_buffer.height = 192;
+        context->frame_buffer.par_adjust = 1.0;
     }
 
     uint32_t x_offset = context->frame_buffer.width / 2 - snepulator_logo.width / 2;
